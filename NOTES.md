@@ -109,8 +109,12 @@ Plain requests as the plugin sends them, with curl, 28 Dec 2026:
   tries from real KOReader fell in that time and were refused. Its links are hidden behind search.brave.com/go/...; they
   lead to the site if the request names the results page as Referer, like a browser does.
   Without it a "Check this link" page with a plain link comes instead. Nothing is decoded.
-- Startpage: relevant results. Page 2 is a bot check (Anubis) that needs JavaScript, so only
-  page 1 is used. It mixes in one hidden trap result for bots, which is left out.
+- Startpage: relevant results. Asking for page 2 by address gives a bot check (Anubis) that needs JavaScript. Its own page buttons,
+  small forms with hidden fields, just work (29 Dec 2026), so *More results* sends the form for the next page (`next_form`). It mixes in one hidden trap result for bots, which is left out.
+- Ecosia (29 Dec 2026): 10 results a page, direct links, parts marked with data-test-id. Its firewall refuses curl (403) but not KOReader.
+- searxng.shreven.org: every search gives a bot check that needs JavaScript. Not added.
+- Tried 29 Dec 2026, not added: Mojeek (captcha that needs JavaScript), Qwant and lite.qwant.com (page without results, which
+  JavaScript loads afterwards), Presearch (HTTP 530 twice, a fault on their side; may work another day).
 - Bing: answers, but often with nonsense ("how to bake bread" gave garden furniture).
 - Wiby: works and has a JSON address, but only knows small old-style sites. Not added.
 - Marginalia: its shared public key was over its limit; would need an own key.

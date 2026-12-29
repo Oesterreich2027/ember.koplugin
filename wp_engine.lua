@@ -101,6 +101,46 @@ local function startpageResults(html)
     return out
 end
 
+-- Startpage's page buttons are small forms with hidden fields. -> { url, body, page } of the one for that page, if any
+local function startpageForm(html, page)
+    for attrs, inner in html:gmatch("<form([^>]*)>(.-)</form>") do
+        if inner:find('"pagination-button"', 1, true) then
+            local fields, number = {}, nil
+            for tag in inner:gmatch("<input([^>]*)>") do
+                local name, value = C.attr(tag, "name"), C.decodeEntities(C.attr(tag, "value") or "")
+                if name then table.insert(fields, C.urlEncode(C.decodeEntities(name)) .. "=" .. C.urlEncode(value)) end
+                if name == "page" then number = tonumber(value) end
+            end
+            local url = C.absolutize(C.decodeEntities(C.attr(attrs, "action") or ""), "https://www.startpage.com/")
+            if number == page and url:match("^https://[%w.]*startpage%.com/") then
+                return { url = url, body = table.concat(fields, "&"), page = page }
+            end
+        end
+    end
+end
+
+-- Ecosia marks what each part of its page is: "web" are the results, others are ads, videos...
+local function ecosiaResults(html)
+    local out = {}
+    local mark = 'data-test-id="mainline-result-'
+    local box = html:find(mark, 1, true)
+    while box do
+        local nxt = html:find(mark, box + 1, true)
+        local part = html:sub(box, (nxt or #html + 1) - 1)
+        if part:find('^data%-test%-id="mainline%-result%-web"') then
+            local url = C.decodeEntities(part:match('data%-test%-id="result%-link"[^>]-href="([^"]*)"') or "")
+            local title = C.plainText(part:match('data%-test%-id="result%-title"[^>]*>(.-)</h%d>') or "")
+            if url:match("^https?://") and title ~= "" then
+                table.insert(out, { title = title, url = url,
+                    snippet = C.plainText(part:match('data%-test%-id="result%-description".-<p[^>]*>(.-)</p>') or "") })
+            end
+        end
+        box = nxt
+    end
+    local more = html:match('data%-test%-id="next%-button"[^>]-href="(/search%?[^"]*)"')
+    return out, more and { url = "https://www.ecosia.org" .. C.decodeEntities(more) }
+end
+
 -- Brave's own page. Its links go through search.brave.com/go/..., which leads on to the site
 -- when told which page the link was on (see E.referer). The site's name is in <cite>.
 local function braveResults(html)
@@ -144,8 +184,9 @@ local function braveApi(q, offset, env)
     return out
 end
 
--- Each engine, in the order of their buttons: run(query, offset, env) -> results | nil, err
--- single: only has a first page, so no "More results".
+-- Each engine, in the order of their buttons:
+-- run(query, offset, env, form) -> results, nil, url of the page, form for the next page | nil, err
+-- forms: further pages need the form (or link) that came with the page before.
 local ENGINES = {
     { id = "ddg", name = "DuckDuckGo",
       run = function(q, offset, env)
@@ -157,16 +198,28 @@ local ENGINES = {
         end
         return ddgResults(html)
     end },
-    -- Google-like results. Its second page is a bot check that needs JavaScript.
-    { id = "startpage", name = "Startpage", single = true,
-      run = function(q, _offset, env)
-        local html, err = env.fetch("https://www.startpage.com/do/search?q=" .. C.urlEncode(q))
+    -- Google-like results. Asking for the second page by address gives a bot check; its own buttons work.
+    { id = "startpage", name = "Startpage", forms = true,
+      run = function(q, _offset, env, form)
+        local html, err
+        if form then
+            html, err = env.fetch(form.url, { ["Content-Type"] = "application/x-www-form-urlencoded" }, nil, { post = form.body })
+        else
+            html, err = env.fetch("https://www.startpage.com/do/search?q=" .. C.urlEncode(q))
+        end
         if not html then return nil, err end
         local out = startpageResults(html)
         if #out == 0 and (html:find("Anubis", 1, true) or html:find("/sp/captcha", 1, true)) then
             return nil, "refusing automatic searches for now."
         end
-        return out
+        return out, nil, nil, startpageForm(html, (form and form.page or 1) + 1)
+    end },
+    { id = "ecosia", name = "Ecosia", forms = true,
+      run = function(q, _offset, env, form)
+        local html, err = env.fetch(form and form.url or "https://www.ecosia.org/search?method=index&q=" .. C.urlEncode(q))
+        if not html then return nil, err end
+        local out, more = ecosiaResults(html)
+        return out, nil, nil, more
     end },
     -- with the user's own key the API, without one the ordinary page, which refuses (HTTP 429)
     -- after many searches in a short time
@@ -204,12 +257,13 @@ function E.name(id)
     return ENGINES[1].name
 end
 
---- Search results as a page. env = { fetch, decode, brave_key, lang }; engine = one of the ids above.
-function E.search(query, offset, env, engine)
+--- Search results as a page. env = { fetch, decode, brave_key, lang }; engine = one of the ids above;
+-- form = the next_form of the page before, if it had one.
+function E.search(query, offset, env, engine, form)
     offset = offset or 0
     local eng = ENGINES[1]
     for _, e in ipairs(ENGINES) do if e.id == engine then eng = e end end
-    local results, err, url = eng.run(query, offset, env)
+    local results, err, url, next_form = eng.run(query, offset, env, form)
     if not results then return nil, eng.name .. ": " .. (err or "no answer.") end
     if #results == 0 then return nil, offset > 0 and "No more results." or eng.name .. " found nothing." end
     local parts = {}
@@ -219,7 +273,8 @@ function E.search(query, offset, env, engine)
             esc(r.url), offset + i, esc(r.title), esc(r.host or C.splitUrl(r.url) or r.url), esc(r.snippet)))
     end
     return { title = query, site = eng.name, html = table.concat(parts), engine = eng.id, url = url,
-        next_offset = not eng.single and offset + (eng.page or #results) or nil }
+        next_form = next_form,
+        next_offset = (not eng.forms or next_form) and offset + (eng.page or #results) or nil }
 end
 
 -- -------------------------------------------------------------------- pages

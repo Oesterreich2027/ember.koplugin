@@ -427,10 +427,12 @@ end
 -- file: write there instead of returning the body.
 -- limits, all optional: bytes; block and total, both in seconds; ask = from how many bytes on a web
 -- page is so big that the user has to choose; quiet = don't report progress;
+-- post = send this form (its fields, encoded) instead of just asking for the page;
 -- secure = insist on a valid certificate (for updates), and send no cookies.
 local function fetch(url, extra_headers, file, limits)
     -- typed or sloppy addresses: encode spaces and non-ASCII characters
     url = url:gsub("[%s\128-\255]", function(ch) return string.format("%%%02X", ch:byte()) end)
+    local post = limits and limits.post
     for _hop = 1, 8 do
         local host = url:match("^https?://([^/?#]+)") or ""
         local headers = {
@@ -440,6 +442,7 @@ local function fetch(url, extra_headers, file, limits)
             ["Cookie"] = not (limits and limits.secure) and getJar():header(url) or nil,
         }
         for k, v in pairs(extra_headers or {}) do headers[k] = v end
+        if post then headers["Content-Length"] = tostring(#post) end
         local chunks, size, too_large = {}, 0, false
         local quiet = not report or limits and limits.quiet
         if not quiet then report(0.05, "Connecting to " .. host) end
@@ -457,6 +460,8 @@ local function fetch(url, extra_headers, file, limits)
         local inner = fh and socketutil.file_sink(fh) or socketutil.table_sink(chunks)
         local code, resp, status = socket.skip(1, http.request{
             url = (url:gsub("#.*$", "")),
+            method = post and "POST" or "GET",
+            source = post and ltn12.source.string(post) or nil,
             headers = headers,
             redirect = false,
             create = limits and limits.secure and Update.secureSocket("data/ca-bundle.crt") or nil,
@@ -490,6 +495,7 @@ local function fetch(url, extra_headers, file, limits)
         if (code == 301 or code == 302 or code == 303 or code == 307 or code == 308) and resp.location then
             local target = C.absolutize(resp.location, url)
             if not target:match("^https?://") then return nil, "Unsupported redirect." end
+            if post then post, extra_headers = nil, nil end -- like browsers: the answer is fetched normally
             -- don't hand an API key to another site
             if target:match("^https?://([^/?#]+)") ~= host then extra_headers = nil end
             url = target:gsub("[%s\128-\255]", function(ch) return string.format("%%%02X", ch:byte()) end)
@@ -670,7 +676,7 @@ function WebPopup:loadRequest(req, on_done, on_error, without_images)
             lang = (G_reader_settings:readSetting("language") or "en"):match("^(%l%l)") or "en",
         }
         message = T(_("Searching %1 for:\n%2"), Engine.name(req.engine), req.query)
-        task = function() return Engine.search(req.query, req.offset, env, req.engine) end
+        task = function() return Engine.search(req.query, req.offset, env, req.engine, req.form) end
     elseif req.kind == "feeds" then
         local feeds = self:getList("feeds")
         message = _("Loading the headlines")
@@ -880,7 +886,7 @@ function WebPopup:showEntry(index)
         { text = _("Search"), callback = function() self:askAddress() end },
         is_search
             and { text = _("More results"), enabled = res.next_offset ~= nil, callback = function()
-                self:go({ kind = "search", query = entry.req.query, offset = res.next_offset, engine = res.engine })
+                self:go({ kind = "search", query = entry.req.query, offset = res.next_offset, engine = res.engine, form = res.next_form })
             end }
             or is_feed and { text = _("Reload"), callback = function() self:go(entry.req, true) end }
             or { text = _("Save"), callback = function() self:savePage(res) end },
@@ -924,11 +930,11 @@ end
 
 -- -------------------------------------------------------------------- dialogs
 
--- Two rows of buttons, one button for each search engine.
+-- Buttons, three in a row, one for each search engine.
 local function engineRows(callback)
     local rows = {}
     for i, eng in ipairs(Engine.ENGINES) do
-        if i % 2 == 1 then table.insert(rows, {}) end
+        if i % 3 == 1 then table.insert(rows, {}) end
         table.insert(rows[#rows], { text = eng.name, callback = function() callback(eng.id) end })
     end
     return rows
@@ -1458,7 +1464,7 @@ function WebPopup:showList(which)
     end
     self:showMenu{
         title = which == "bookmarks" and _("Bookmarks") or _("History"),
-        subtitle = _("Long-press to delete"),
+        subtitle = which == "bookmarks" and _("Long-press to rename or delete") or _("Long-press to delete"),
         items = function()
             local out = {}
             for _i, b in ipairs(self:getList(which)) do
@@ -1469,6 +1475,15 @@ function WebPopup:showList(which)
         -- bookmarks are often front pages, which should be fresh
         on_select = function(item) self:openUrl(item.url, nil, nil, which == "history" and 72 * 3600 or nil) end,
         on_hold = function(item, refresh)
+            if which == "bookmarks" then
+                local dialog
+                dialog = ButtonDialog:new{ title = item.text, title_align = "center", buttons = {
+                    { { text = _("Rename"), callback = function() UIManager:close(dialog); self:renameBookmark(item, refresh) end } },
+                    { { text = _("Delete"), callback = function() UIManager:close(dialog); self:removeFromList(which, item.url); refresh() end } },
+                    { { text = _("Cancel"), callback = function() UIManager:close(dialog) end } },
+                } }
+                return UIManager:show(dialog)
+            end
             UIManager:show(ConfirmBox:new{
                 text = T(_("Delete this entry?\n\n%1"), item.text),
                 ok_text = _("Delete"),
@@ -1482,6 +1497,29 @@ function WebPopup:showList(which)
             })
         end,
     }
+end
+
+function WebPopup:renameBookmark(item, refresh)
+    local dialog
+    dialog = InputDialog:new{
+        title = _("Rename bookmark"),
+        input = item.text,
+        inputtext_class = inputClass(),
+        buttons = { {
+            { text = _("Cancel"), id = "close", callback = function() UIManager:close(dialog) end },
+            { text = _("Rename"), is_enter_default = true, callback = function()
+                local name = C.trim(dialog:getInputText())
+                if name == "" then return end
+                UIManager:close(dialog)
+                local list = self:getList("bookmarks")
+                for _i, b in ipairs(list) do if b.url == item.url then b.title = name end end
+                self:saveList("bookmarks", list)
+                refresh()
+            end },
+        } },
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
 end
 
 -- ------------------------------------------------------------------ read later

@@ -32,6 +32,7 @@ In the window:
 - Hold on text to select it, then look it up in the dictionary or Wikipedia, or search the web for it.
 - Images appear as "▣ Image" links, or in the page if you turn that on (see Images). Tap one to view it full screen.
 - PDF, EPUB and similar links can be downloaded and opened. Saved pages and downloads go to `Web pages` in your home folder.
+- Long-press a bookmark in the *Bookmarks* list to rename or delete it.
 - Your first bookmarks (4, or 0 to 6 as you choose) are buttons in the search box.
 
 ## Saved Pages
@@ -57,7 +58,8 @@ Untick *Kindle-style keyboard* in the plugin's menu to get KOReader's own keyboa
 ## Search
 Each search engine has its own button. When you select text and choose **Search web**, you pick one there too.
 - **DuckDuckGo** often refuses automatic searches.
-- **Startpage** only gives the first page of results.
+- **Startpage** gives results much like Google's.
+- **Ecosia** shows its ordinary results, without the ads.
 - **Brave** uses Brave's API if you have a key (see below). Without one it uses Brave's ordinary web page, which often refuses.
 - **Wikipedia** searches Wikipedia only.
 
@@ -123,7 +125,7 @@ in forums all threads of a section and all posts of a thread. Lists and threads 
 ## Development
 - `luajit tests/run.lua`: offline tests, with stand-ins for KOReader's modules
 - `luajit tests/browse.lua "<address>" [full]`: convert one live page
-- `luajit tests/browse.lua "<words>" 0 <ddg|startpage|brave|wikipedia>`: one live search
+- `luajit tests/browse.lua "<words>" 0 <ddg|startpage|ecosia|brave|wikipedia>`: one live search
 
 `wp_dom.lua` and `wp_util.lua` come from newsreader.koplugin, with changes.
 

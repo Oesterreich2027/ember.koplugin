@@ -141,11 +141,32 @@ env.fetch = function(url)
     return nil, "refused."
 end
 r = E.search("q", 0, env, "startpage")
-eq("startpage engine", r.engine, "startpage"); eq("startpage has no second page", r.next_offset, nil)
+eq("startpage engine", r.engine, "startpage"); eq("startpage: no page buttons, no second page", r.next_offset, nil)
 check("startpage result", r.html:find('href="https://b.org/?a=1&amp;b=2">1. B &amp; C</a>', 1, true) and r.html:find("Some words", 1, true), r.html)
 check("startpage trap left out", not r.html:find("Trap", 1, true), r.html)
+local function sp_form(p) return '<form action="/sp/search" method="post"><input type="hidden" name="sc" value="a/b"/><input type="hidden" name="query" value="q &amp; r"/><input type="hidden" name="page" value="' .. p .. '"/><button data-testid="pagination-button">' .. p .. '</button></form>' end
+sp_page = SP .. '<form action="/do/settings"><input name="page" value="2"/></form>' .. sp_form(1) .. sp_form(2) .. sp_form(3)
+r = E.search("q & r", 0, env, "startpage"); eq("startpage next page", r.next_offset, 1)
+eq("startpage form", r.next_form.url .. " " .. r.next_form.body, "https://www.startpage.com/sp/search sc=a%2Fb&query=q%20%26%20r&page=2")
+do
+    local old, sent = env.fetch, nil
+    env.fetch = function(url, _, _, limits) sent = { url, limits and limits.post }; return SP .. sp_form(1) .. sp_form(2) end
+    r = E.search("q & r", 1, env, "startpage", r.next_form); env.fetch = old
+    check("startpage second page", sent[1] == "https://www.startpage.com/sp/search" and sent[2]:find("&page=2", 1, true) and r.html:find("2. B &amp; C", 1, true))
+    eq("startpage last page", r.next_offset, nil)
+end
 sp_page = "<p>Loading... Anubis could not load its JavaScript.</p>"
 _, refusal = E.search("q", 0, env, "startpage"); eq("startpage bot check", refusal, "Startpage: refusing automatic searches for now.")
+do
+    local function part(kind, url, title) return '<div data-test-id="mainline-result-' .. kind .. '" class="w"><article><a data-test-id="result-link" tabindex="-1" href="' .. url .. '"><span>site</span></a><h2 data-test-id="result-title" class="t"> ' .. title .. ' </h2><div data-test-id="result-description" class="d"><!----><p class="x">Some <b>words</b></p></div></article></div>' end
+    local EC, asked = part("ad", "https://www.bing.com/aclick", "Buy") .. part("web", "https://a.org/?x=1&amp;y=2", "A &amp; B") .. part("videos", "https://v.org/", "Video") .. part("web", "https://b.org/", "Second"), nil
+    env.fetch = function(url) asked = url; return EC .. (url:find("p=1", 1, true) and "" or '<a data-test-id="next-button" href="/search?method=index&amp;q=q&amp;p=1" as="a">Next</a>') end
+    r = E.search("a b", 0, env, "ecosia"); eq("ecosia address", asked, "https://www.ecosia.org/search?method=index&q=a%20b")
+    check("ecosia results", r.html:find('href="https://a.org/?x=1&amp;y=2">1. A &amp; B</a>', 1, true) and r.html:find("2. Second", 1, true) and r.html:find("Some words", 1, true), r.html)
+    check("ecosia: no ads or videos", not r.html:find("Buy", 1, true) and not r.html:find("Video", 1, true)); eq("ecosia next page", r.next_offset, 2)
+    r = E.search("a b", 2, env, "ecosia", r.next_form); eq("ecosia second page", asked, "https://www.ecosia.org/search?method=index&q=q&p=1")
+    check("ecosia numbering, last page", r.html:find("3. A", 1, true) and r.next_offset == nil)
+end
 env.fetch = function() return nil, "refused." end
 local _none, why = E.search("q", 10, env, "ddg")
 check("refusal is not 'no more results'", why:find("refused", 1, true), why)
@@ -306,7 +327,7 @@ local mods = {
     ["ui/network/manager"] = { runWhenOnline = function(_, f) f() end },
     ["ui/trapper"] = { wrap = function(_, f) f() end, dismissableRunInSubprocess = function(_, f) if die > 0 then die = die - 1; return true end; return true, f() end },
     ["libs/libkoreader-lfs"] = { attributes = attrs, dir = dir, mkdir = function(p) os.execute("mkdir -p '" .. p .. "'") end }, logger = { warn = function() end },
-    ltn12 = {}, socket = { gettime = os.clock, skip = function(k, ...) return select(k + 1, ...) end },
+    ltn12 = { source = { string = function(s) return s end } }, socket = { gettime = os.clock, skip = function(k, ...) return select(k + 1, ...) end },
     socketutil = { set_timeout = function() end, reset_timeout = function() end,
         table_sink = function(t) return function(c) if c then t[#t + 1] = c end return 1 end end,
         file_sink = function(h) return function(c) if c then return h:write(c) end h:close() return 1 end end },
@@ -368,6 +389,13 @@ plugin:askBraveKey(); eq("key shown", last().input, "OLD"); last().input = " NEW
 eq("key from the menu is in the file", Config.read(config_file).brave_api_key, "NEW")
 web["https://api.search.brave.com/res/v1/web/search?count=20&q=k&offset=0"] = { 200, {}, '{"web":{"results":[{"title":"T","url":"https://t.org/","description":"d"}]}}' }
 plugin:onWebPopupSearch(); last().input = "k"; press(last(), "Brave"); eq("brave button uses the key", requests[#requests].headers["X-Subscription-Token"], "NEW")
+do
+    web["https://f.org/next"] = { 302, { location = "/done" }, "" }; web["https://f.org/done"] = { 200, {}, "ok" }
+    local body = plugin.fetch("https://f.org/next", { ["Content-Type"] = "x" }, nil, { post = "a=1&b=2" })
+    local a, b = requests[#requests - 1], requests[#requests]
+    check("form sent", body == "ok" and a.method == "POST" and a.headers["Content-Length"] == "7" and a.source and a.headers["Content-Type"] == "x")
+    check("form not sent on", b.method == "GET" and not b.source and not b.headers["Content-Length"] and not b.headers["Content-Type"])
+end
 eq("back disabled at first", press(last(), "Back").enabled, false)
 Config.set(config_file, "brave_api_key", ""); store.engine = nil
 for _, item in ipairs(menu_items.webpopup.sub_item_table) do if item.text_func and item.text_func():find("Images", 1, true) then
@@ -431,7 +459,9 @@ local clear; for _, item in ipairs(menu_items.webpopup.sub_item_table) do if ite
 eq("can clear cookies", clear.enabled_func(), true); clear.callback()
 check("cookies cleared", clear.enabled_func() == false and #store.cookies == 0)
 plugin:showList("bookmarks"); local list = last(); eq("bookmark list", list.item_table[1].text, "Second")
-list.onMenuHold(list, list.item_table[1]); last().ok_callback(); eq("bookmark deleted", #store.bookmarks, 0)
+list.onMenuHold(list, list.item_table[1]); press(last(), "Rename"); last().getInputText = function() return "  " end; press(last(), "Rename"); eq("no empty name", store.bookmarks[1].title, "Second")
+last().getInputText = function() return " My page " end; press(last(), "Rename"); eq("bookmark renamed", store.bookmarks[1].title .. " " .. store.bookmarks[1].url, "My page https://a.org/more"); eq("still one bookmark", #store.bookmarks, 1)
+list.onMenuHold(list, list.item_table[1]); press(last(), "Delete"); eq("bookmark deleted", #store.bookmarks, 0)
 
 -- closing goes back to the search box
 local function isBox(w) return w.description == "Search the web or enter an address" and not closed[w] end
@@ -478,7 +508,7 @@ plugin:openUrl("https://a.org/huge"); press(last(), "Load it anyway"); check("hu
 Config.set(config_file, "big_page_mb", "0.5")
 plugin:openUrl("https://a.org/story"); check("small page doesn't ask", last().headline == "Big Story")
 plugin:onWebPopupSearch(); last().input = "https://a.org/big"; press(last(), "Go"); last().tap_close_callback(); check("over a page: no box", not isBox(last()))
-plugin:askEngine("dogs"); eq("four engines for selected text", #last().buttons[1] + #last().buttons[2], 4)
+plugin:askEngine("dogs"); eq("five engines for selected text", #last().buttons[1] + #last().buttons[2], 5)
 press(last(), "Startpage"); eq("selected text searched there", requests[#requests].url, "https://www.startpage.com/do/search?q=dogs")
 
 -- the new things: read later, start page, copies, text-only sites, finding, contents, news, log
