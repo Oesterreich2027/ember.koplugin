@@ -1,8 +1,9 @@
 # Ember for KOReader
 
-A fast, light web browser for old e-readers like the Kindle Touch. It used to be called Web pop-up.
+A fast, light web browser for old e-readers like the Kindle Touch.
 
-Search the web and read pages in a pop-up window laid out like KOReader's Wikipedia lookup.
+Search the web and read pages in a pop-up window laid out like KOReader's Wikipedia lookup. It doesn't convert pages to EPUB automatically (only upon request).
+
 Pages are reduced to their main text on the device. No server is needed; an outside service is only used if you choose it (see Big pages).
 
 ## Install
@@ -57,10 +58,10 @@ Untick *Kindle-style keyboard* in the plugin's menu to get KOReader's own keyboa
 
 ## Search
 Each search engine has its own button. When you select text and choose **Search web**, you pick one there too.
-- **DuckDuckGo** often refuses automatic searches.
+- **DuckDuckGo** often refuses automatic searches if too many are made.
 - **Startpage** gives results much like Google's.
 - **Ecosia** shows its ordinary results, without the ads.
-- **Brave** uses Brave's API if you have a key (see below). Without one it uses Brave's ordinary web page, which often refuses.
+- **Brave** uses Brave's API if you have a key (see below). Without one it uses Brave's ordinary web page.
 - **Wikipedia** searches Wikipedia only.
 
 If an engine refuses, the box comes back with your words so you can tap another one.
@@ -75,7 +76,7 @@ In the plugin's menu, *Images in pages* offers *Links only* (as delivered) or *S
 A page's own menu (top left) also has *Show images* / *Images as links*, which changes the setting and reloads the page.
 - Pages with images take longer to load. At most 20 are shown, and loading them stops after about 30 seconds; the rest are links.
 - SVG drawings, very large files and formats KOReader can't read stay links.
-- An image that is itself a link opens that link, like in any browser.
+- An image that is itself a link opens that link, like in any browser. You can zoom in and out when looking at an image.
 
 ## Loading and big pages
 While something loads, a window shows what is happening and a bar. Tap to cancel. Sites seldom say how big a page
