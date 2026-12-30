@@ -8,7 +8,6 @@ Pages are reduced to their main text on the device. No server is needed; an outs
 
 ## Install
 Copy the `ember.koplugin` folder into KOReader's `plugins` folder (Kindle: `koreader/plugins/`) and restart KOReader.
-Coming from Web pop-up: delete the `webpopup.koplugin` folder. Settings, bookmarks, history and gestures stay.
 
 ## Update
 *More settings* → *Check for updates* in the plugin's menu asks GitHub for the newest version, over Wi-Fi, and only when you tap it.
@@ -17,14 +16,14 @@ KOReader then has to restart. Settings, bookmarks and saved pages stay. The vers
 if the new one doesn't work, delete `ember.koplugin` and rename that folder back.
 
 ## Use
-- Tools → **Ember** → *Search or go to address…*. Type words to search or an address (`example.com`).
+- Tools → **Ember** → *Search or go to address…*. Type words to search or an address (`example.com`). 
 - In a book, select text → **Search web**. Tap a web link → **Open in Ember**.
 - Gesture manager: *Ember: search or go to address*, *reopen last page*, *saved pages*, *news*.
 
 In the window:
 - Tap a link to follow it. Tap the right or left side, or swipe, to turn pages of text.
 - **Back**, **Search**, **More results** / **Save**, **Close**. The Ember icon next to the headline edits the current search or address.
-- Closing a page or a list goes back to the search box; **Quit** there leaves the plugin. Opened over a page, the box has **Cancel** instead, which goes back to the page.
+- Closing a web page or a list goes back to the search box; **Quit** there leaves the plugin. If opened over a book page, the box has **Cancel** instead, which goes back to the book page.
   If you started from text or a link in a book, closing goes back to the book.
 - The menu icon (top left): reload, whole page / main text only, bookmark, text size, and what is described below.
 - *Contents* lists the headings of a page; tap one to go there.
